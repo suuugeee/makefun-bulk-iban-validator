@@ -37,11 +37,20 @@ function grow(out, need) {
   return next;
 }
 
-// 写入 CC VALID\n 或 CC INVALID\n
-function writeInvalid(out, pos, c0, c1) {
+// 写入 CC VALID\n 或 CC INVALID\n（直接写入字节，无字符串分配）
+function writeLine(out, pos, c0, c1, valid) {
   out[pos] = c0;
   out[pos + 1] = c1;
   out[pos + 2] = 32;
+  if (valid) {
+    out[pos + 3] = 86;
+    out[pos + 4] = 65;
+    out[pos + 5] = 76;
+    out[pos + 6] = 73;
+    out[pos + 7] = 68;
+    out[pos + 8] = 10;
+    return pos + 9;
+  }
   out[pos + 3] = 73;
   out[pos + 4] = 78;
   out[pos + 5] = 86;
@@ -73,28 +82,28 @@ function validateBuffer(u8, n) {
     let b = u8[i++];
     while (b === 32) b = u8[i++];
     if (b === 10) {
-      outPos = writeInvalid(out, outPos, 88, 88);
+      outPos = writeLine(out, outPos, 88, 88, false);
       continue;
     }
     const v0 = tbl[b];
     if (v0 < 10) {
       while (u8[i] !== 10) i++;
       i++;
-      outPos = writeInvalid(out, outPos, 88, 88);
+      outPos = writeLine(out, outPos, 88, 88, false);
       continue;
     }
 
     b = u8[i++];
     while (b === 32) b = u8[i++];
     if (b === 10) {
-      outPos = writeInvalid(out, outPos, 88, 88);
+      outPos = writeLine(out, outPos, 88, 88, false);
       continue;
     }
     const v1 = tbl[b];
     if (v1 < 10) {
       while (u8[i] !== 10) i++;
       i++;
-      outPos = writeInvalid(out, outPos, 88, 88);
+      outPos = writeLine(out, outPos, 88, 88, false);
       continue;
     }
     const u0 = v0 + 55;
@@ -104,34 +113,34 @@ function validateBuffer(u8, n) {
     b = u8[i++];
     while (b === 32) b = u8[i++];
     if (b === 10) {
-      outPos = writeInvalid(out, outPos, u0, u1);
+      outPos = writeLine(out, outPos, u0, u1, false);
       continue;
     }
     const d2 = b - 48;
     if ((d2 >>> 0) > 9) {
       while (u8[i] !== 10) i++;
       i++;
-      outPos = writeInvalid(out, outPos, u0, u1);
+      outPos = writeLine(out, outPos, u0, u1, false);
       continue;
     }
 
     b = u8[i++];
     while (b === 32) b = u8[i++];
     if (b === 10) {
-      outPos = writeInvalid(out, outPos, u0, u1);
+      outPos = writeLine(out, outPos, u0, u1, false);
       continue;
     }
     const d3 = b - 48;
     if ((d3 >>> 0) > 9) {
       while (u8[i] !== 10) i++;
       i++;
-      outPos = writeInvalid(out, outPos, u0, u1);
+      outPos = writeLine(out, outPos, u0, u1, false);
       continue;
     }
 
-    // 扫描 BBAN，跳过空格并累计模 97 余数与去空格字符数
+    // 扫描 BBAN：倒计数剩余允许长度（30..0），跳过空格并累计模 97 余数
     let acc = 0;
-    let count = 4;
+    let rem = 30;
     let ok = true;
     while (true) {
       b = u8[i++];
@@ -141,7 +150,7 @@ function validateBuffer(u8, n) {
         const ns = fsm[(acc << 7) + b];
         if (ns >= 0) {
           acc = ns;
-          if (++count > 34) {
+          if (--rem < 0) {
             ok = false;
             while (u8[i] !== 10) i++;
             i++;
@@ -156,20 +165,8 @@ function validateBuffer(u8, n) {
       break;
     }
 
-    if (ok && count >= 15 && acc === tgt[mod[v0 * 9 + v1 * 3 + d2 * 10 + d3]]) {
-      out[outPos] = u0;
-      out[outPos + 1] = u1;
-      out[outPos + 2] = 32;
-      out[outPos + 3] = 86;
-      out[outPos + 4] = 65;
-      out[outPos + 5] = 76;
-      out[outPos + 6] = 73;
-      out[outPos + 7] = 68;
-      out[outPos + 8] = 10;
-      outPos += 9;
-    } else {
-      outPos = writeInvalid(out, outPos, u0, u1);
-    }
+    const valid = ok && rem <= 19 && acc === tgt[mod[v0 * 9 + v1 * 3 + d2 * 10 + d3]];
+    outPos = writeLine(out, outPos, u0, u1, valid);
   }
 
   return out.subarray(0, outPos);
